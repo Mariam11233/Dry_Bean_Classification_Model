@@ -1,0 +1,237 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Bean model explorer</title>
+<meta name="claude:search" content="An interactive explorer for five classifiers trained on the Dry Bean dataset (SVM, logistic regression, KNN, decision tree, Gaussian naive Bayes). Pick a model to see its confusion matrix, per-class precision, recall and F1, and its most common mistakes, then compare all models on one metric. Resembles a machine learning results dashboard.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: sticky model switcher on top; matrix beside per-class table; comparison bars below. */
+:root{
+  --bg:#F3F5F8; --surface:#FFFFFF; --surface-2:#E9EDF2; --fg:#131821; --muted:#566070;
+  --line:#D9DFE7; --accent:#1B5E9E; --on-accent:#FFFFFF; --warn:#B4540A;
+  --f-display:'Space Grotesk',Inter,system-ui,sans-serif; --f-body:Inter,system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0F141B; --surface:#171E28; --surface-2:#222B38; --fg:#E8EDF4; --muted:#9AA6B6;
+  --line:#2B3544; --accent:#6AA8E8; --on-accent:#0B1220; --warn:#F0A35E; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0F141B; --surface:#171E28; --surface-2:#222B38; --fg:#E8EDF4; --muted:#9AA6B6;
+  --line:#2B3544; --accent:#6AA8E8; --on-accent:#0B1220; --warn:#F0A35E; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 var(--f-body);margin:0;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 56px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:24px}
+h1{font:700 clamp(26px,4.5vw,38px)/1.1 var(--f-display);letter-spacing:-.02em;margin:0;text-wrap:balance}
+h2{font:600 17px/1.3 var(--f-display);margin:0}
+.sub{color:var(--muted);margin:6px 0 0;max-width:62ch}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;min-width:0}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tab{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:9px 16px;font-weight:500;min-height:40px}
+.tab[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi span{display:block;color:var(--muted);font-size:12px}
+.kpi b{font:700 26px/1.2 var(--f-display);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+.head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-bottom:14px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{background:var(--surface);border:0;padding:8px 12px;min-height:38px;font-size:13px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--surface-2);font-weight:600}
+.scroll{overflow-x:auto}
+.mx{border-collapse:separate;border-spacing:3px;min-width:470px;width:100%}
+.mx th{font-size:11px;font-weight:600;color:var(--muted);padding:4px 2px;text-align:center;letter-spacing:.02em}
+.mx th[scope="row"]{text-align:right;padding-right:8px;white-space:nowrap}
+.mx th.on{color:var(--fg)}
+.axis{font-size:12px;color:var(--muted);margin:0 0 6px;text-align:center}
+.cell{width:100%;min-height:44px;border:0;border-radius:6px;font-variant-numeric:tabular-nums;font-size:13px;font-weight:500;
+  background:color-mix(in srgb,var(--accent) var(--p),var(--surface-2));color:var(--fg);padding:0 2px}
+.cell.hi{color:var(--on-accent)}
+.cell.zero{color:var(--muted);background:var(--surface-2);font-weight:400}
+.cell.quiet{background:var(--surface-2);color:var(--muted)}
+.cell.dim{opacity:.28}
+.cell.sel{outline:2px solid var(--fg);outline-offset:1px;z-index:1;position:relative}
+.read{margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--surface-2);min-height:48px}
+.read b{font-variant-numeric:tabular-nums}
+.pc{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.pc th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;text-align:right;padding:6px 6px;border-bottom:1px solid var(--line)}
+.pc th:first-child,.pc td:first-child{text-align:left}
+.pc td{padding:0;border-bottom:1px solid var(--line);text-align:right}
+.pc tr:last-child td{border-bottom:0}
+.pc button{display:block;width:100%;background:none;border:0;text-align:inherit;padding:10px 6px;min-height:44px}
+.pc td:first-child button{font-weight:600}
+.pc tr.on td{background:var(--surface-2)}
+.low{color:var(--warn);font-weight:600}
+.pairs{display:flex;flex-direction:column;gap:6px;margin:12px 0 0;padding:0;list-style:none}
+.pairs button{width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px;display:flex;justify-content:space-between;gap:10px}
+.pairs button:hover{background:var(--surface-2)}
+.pairs span:last-child{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.bars{display:flex;flex-direction:column;gap:8px}
+.bar{display:grid;grid-template-columns:minmax(96px,170px) minmax(0,1fr) 54px;gap:12px;align-items:center;width:100%;background:none;border:1px solid transparent;border-radius:10px;padding:8px 10px;text-align:left;min-height:44px}
+.bar:hover{background:var(--surface-2)}
+.bar[aria-pressed="true"]{border-color:var(--accent);background:var(--surface-2)}
+.track{height:14px;background:var(--surface-2);border-radius:7px;overflow:hidden}
+.bar[aria-pressed="true"] .track{background:var(--surface)}
+.fill{height:100%;background:var(--accent);border-radius:7px;transition:width .35s ease}
+.bar i{font-style:normal;font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+@media (prefers-reduced-motion:reduce){.fill{transition:none}}
+.note{color:var(--muted);font-size:12px;margin:12px 0 0}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+
+<div class="wrap">
+  <header>
+    <h1>Bean model explorer</h1>
+    <p class="sub">Five classifiers on 2,709 held-out Dry Bean samples. Choose a model, then click any cell or class to see where it goes wrong.</p>
+  </header>
+
+  <div class="tabs" id="tabs" aria-label="Model"></div>
+  <div class="kpis" id="kpis"></div>
+  <p class="note" id="cfg" style="margin:-8px 0 0"></p>
+
+  <div class="main">
+    <section class="card" aria-labelledby="mh">
+      <div class="head">
+        <h2 id="mh">Confusion matrix</h2>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <div class="seg" role="group" aria-label="Cell values">
+            <button id="m-count" aria-pressed="true">Counts</button>
+            <button id="m-pct" aria-pressed="false">% of actual</button>
+          </div>
+          <div class="seg" role="group" aria-label="Diagonal">
+            <button id="m-err" aria-pressed="false">Errors only</button>
+          </div>
+        </div>
+      </div>
+      <p class="axis">Predicted class</p>
+      <div class="scroll" id="matrix"></div>
+      <div class="read" id="read" aria-live="polite"></div>
+    </section>
+
+    <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+      <section class="card" aria-labelledby="ph">
+        <h2 id="ph" style="margin-bottom:8px">Per class</h2>
+        <div class="scroll"><table class="pc" id="pc"></table></div>
+        <p class="note">Select a class to isolate its row and column. Recall below 90% is flagged.</p>
+      </section>
+      <section class="card" aria-labelledby="eh">
+        <h2 id="eh">Most common mistakes</h2>
+        <ul class="pairs" id="pairs"></ul>
+      </section>
+    </div>
+  </div>
+
+  <section class="card" aria-labelledby="ch">
+    <div class="head">
+      <h2 id="ch">All models</h2>
+      <div class="seg" role="group" aria-label="Metric" id="metrics"></div>
+    </div>
+    <div class="bars" id="bars"></div>
+    <p class="note">Precision, recall and F1 are macro averages over the seven classes. Select a row to inspect that model.</p>
+  </section>
+</div>
+
+<script>
+const CL=['BARBUNYA','BOMBAY','CALI','DERMASON','HOROZ','SEKER','SIRA'];
+const MODELS=[
+ {id:'svm',name:'SVM',m:[[236,0,18,0,1,4,6],[0,104,0,0,0,0,0],[7,0,309,0,6,2,2],[0,0,0,647,0,13,49],[1,0,7,5,351,0,8],[4,0,0,6,0,386,10],[3,0,1,47,6,8,462]]},
+ {id:'lr',name:'Logistic Regression',m:[[236,0,18,0,0,4,7],[0,104,0,0,0,0,0],[8,0,307,0,5,2,4],[0,0,0,643,0,13,53],[1,0,11,5,351,0,4],[9,0,0,5,0,383,9],[1,0,1,41,8,10,466]]},
+ {id:'knn',name:'KNN (k = 9)',m:[[230,0,23,0,1,4,7],[0,104,0,0,0,0,0],[7,0,309,0,5,2,3],[0,0,0,643,0,12,54],[1,0,12,4,346,0,9],[5,0,0,6,0,383,12],[3,0,0,52,7,7,458]]},
+ {id:'dt',name:'Decision Tree',m:[[240,0,16,1,0,3,5],[0,104,0,0,0,0,0],[22,0,295,0,5,1,3],[0,0,0,646,1,11,51],[4,0,10,4,347,0,7],[9,0,0,12,0,376,9],[8,0,1,66,7,16,429]]},
+ {id:'nb',name:'Gaussian Naive Bayes',m:[[211,0,40,0,1,2,11],[0,104,0,0,0,0,0],[19,0,301,0,5,1,0],[0,0,0,610,0,21,78],[0,0,10,4,352,0,6],[8,0,0,5,0,380,13],[4,0,0,32,11,8,472]]}
+];
+const META={
+ svm:{cv:.9300,cfg:'RBF kernel, C = 1, scaled features. 5-fold CV accuracy shown below.'},
+ lr:{cv:.9243,cfg:'max_iter = 1000, scaled features. 5-fold CV accuracy shown below.'},
+ knn:{cv:.9239,cfg:'k = 9 chosen by cross-validation, scaled features. 5-fold CV accuracy shown below.'},
+ dt:{cv:.8861,cfg:'max_depth = 15, min_samples_leaf = 2 (was 5 and 3). The CV figure still comes from the earlier depth 5 setting, so re-run it for a fair comparison.'},
+ nb:{cv:.8968,cfg:'Trained on standardized features (accuracy was 76.3% without scaling). CV figure is from the scaled pipeline.'}
+};
+MODELS.forEach(o=>Object.assign(o,META[o.id]));
+const sum=a=>a.reduce((x,y)=>x+y,0);
+MODELS.forEach(o=>{
+  const m=o.m,n=sum(m.map(sum));
+  o.n=n;o.rows=m.map(sum);o.cols=CL.map((_,j)=>sum(m.map(r=>r[j])));
+  o.cls=CL.map((c,i)=>{const tp=m[i][i],p=tp/o.cols[i],r=tp/o.rows[i];return{c,sup:o.rows[i],p,r,f:2*p*r/(p+r)}});
+  o.acc=sum(m.map((r,i)=>r[i]))/n;
+  o.mp=sum(o.cls.map(x=>x.p))/7;o.mr=sum(o.cls.map(x=>x.r))/7;o.mf=sum(o.cls.map(x=>x.f))/7;
+  o.pairs=[];m.forEach((r,i)=>r.forEach((v,j)=>{if(i!==j&&v>0)o.pairs.push({i,j,v})}));
+  o.pairs.sort((a,b)=>b.v-a.v);
+});
+const METRICS=[['acc','Accuracy'],['mp','Precision'],['mr','Recall'],['mf','F1']];
+const S={model:0,pct:false,err:false,cell:null,hl:null,metric:'acc'};
+const pc=x=>(x*100).toFixed(1)+'%';
+const $=id=>document.getElementById(id);
+const cur=()=>MODELS[S.model];
+function pick(){S.cell=cur().pairs[0]?{i:cur().pairs[0].i,j:cur().pairs[0].j}:null;S.hl=null}
+pick();
+
+function renderTabs(){
+  $('tabs').innerHTML=MODELS.map((o,k)=>`<button class="tab" data-k="${k}" aria-pressed="${k===S.model}">${o.name}</button>`).join('');
+}
+function renderKpis(){
+  const o=cur();
+  $('kpis').innerHTML=[['Accuracy',pc(o.acc)],['Precision',pc(o.mp)],['Recall',pc(o.mr)],['F1',pc(o.mf)],['CV accuracy',pc(o.cv)],['Misclassified',(o.n-Math.round(o.acc*o.n)).toLocaleString()+' of '+o.n.toLocaleString()]]
+   .map(([a,b])=>`<div class="kpi"><span>${a}</span><b>${b}</b></div>`).join('');
+  $('cfg').textContent=o.cfg;
+}
+function renderMatrix(){
+  const o=cur();
+  let h='<table class="mx"><thead><tr><th></th>'+CL.map((c,j)=>`<th scope="col" class="${S.hl===j?'on':''}">${c}</th>`).join('')+'</tr></thead><tbody>';
+  o.m.forEach((r,i)=>{
+    h+=`<tr><th scope="row" class="${S.hl===i?'on':''}">${CL[i]}</th>`;
+    r.forEach((v,j)=>{
+      const t=v/o.rows[i],p=Math.round(100*Math.sqrt(t));
+      let cls='cell';
+      if(v===0)cls+=' zero';
+      else if(i===j&&S.err)cls+=' quiet';
+      else if(p>55)cls+=' hi';
+      if(S.hl!==null&&i!==S.hl&&j!==S.hl)cls+=' dim';
+      if(S.cell&&S.cell.i===i&&S.cell.j===j)cls+=' sel';
+      const txt=S.pct?(v===0?'0':(t*100).toFixed(t<.1?1:0)):v;
+      h+=`<td><button class="${cls}" style="--p:${p}%" data-i="${i}" data-j="${j}" aria-label="Actual ${CL[i]}, predicted ${CL[j]}: ${v}">${txt}</button></td>`;
+    });
+    h+='</tr>';
+  });
+  $('matrix').innerHTML=h+'</tbody></table>';
+  const c=S.cell;
+  if(!c){$('read').textContent='No mistakes to show.';return}
+  const v=o.m[c.i][c.j],tot=o.rows[c.i];
+  $('read').innerHTML=c.i===c.j
+   ?`<b>${v}</b> of <b>${tot}</b> ${CL[c.i]} beans (${pc(v/tot)}) were classified correctly.`
+   :`<b>${v}</b> of <b>${tot}</b> ${CL[c.i]} beans (${pc(v/tot)}) were predicted as ${CL[c.j]}.`;
+}
+function renderPc(){
+  const o=cur();
+  $('pc').innerHTML='<thead><tr><th>Class</th><th>Count</th><th>Prec.</th><th>Recall</th><th>F1</th></tr></thead><tbody>'+
+   o.cls.map((x,i)=>`<tr class="${S.hl===i?'on':''}"><td><button data-c="${i}" aria-pressed="${S.hl===i}">${x.c}</button></td><td><button data-c="${i}" tabindex="-1">${x.sup}</button></td><td><button data-c="${i}" tabindex="-1">${pc(x.p)}</button></td><td><button data-c="${i}" tabindex="-1" class="${x.r<.9?'low':''}">${pc(x.r)}</button></td><td><button data-c="${i}" tabindex="-1">${pc(x.f)}</button></td></tr>`).join('')+'</tbody>';
+}
+function renderPairs(){
+  const o=cur();
+  $('pairs').innerHTML=o.pairs.slice(0,4).map(p=>`<li><button data-i="${p.i}" data-j="${p.j}"><span>${CL[p.i]} <span style="color:var(--muted)">→</span> ${CL[p.j]}</span><span>${p.v} beans</span></button></li>`).join('');
+}
+function renderBars(){
+  $('metrics').innerHTML=METRICS.map(([k,l])=>`<button data-m="${k}" aria-pressed="${S.metric===k}">${l}</button>`).join('');
+  const rows=MODELS.map((o,k)=>({o,k})).sort((a,b)=>b.o[S.metric]-a.o[S.metric]);
+  $('bars').innerHTML=rows.map(({o,k})=>`<button class="bar" data-k="${k}" aria-pressed="${k===S.model}"><span>${o.name}</span><span class="track"><span class="fill" style="display:block;width:${(o[S.metric]*100).toFixed(1)}%"></span></span><i>${pc(o[S.metric])}</i></button>`).join('');
+}
+function renderAll(){
+  renderTabs();renderKpis();renderMatrix();renderPc();renderPairs();renderBars();
+  $('m-count').setAttribute('aria-pressed',!S.pct);$('m-pct').setAttribute('aria-pressed',S.pct);$('m-err').setAttribute('aria-pressed',S.err);
+}
+function setModel(k){S.model=k;pick();renderAll()}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button');if(!t)return;
+  if(t.classList.contains('tab')||t.classList.contains('bar')){setModel(+t.dataset.k);return}
+  if(t.classList.contains('cell')||t.closest('.pairs')){S.cell={i:+t.dataset.i,j:+t.dataset.j};renderMatrix();renderPairs();return}
+  if(t.dataset.c!==undefined){const c=+t.dataset.c;S.hl=S.hl===c?null:c;renderMatrix();renderPc();return}
+  if(t.dataset.m){S.metric=t.dataset.m;renderBars();return}
+  if(t.id==='m-count'){S.pct=false}else if(t.id==='m-pct'){S.pct=true}else if(t.id==='m-err'){S.err=!S.err}else return;
+  renderAll();
+});
+renderAll();
+</script>
+
+</body></html>
